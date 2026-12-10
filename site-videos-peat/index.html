@@ -405,6 +405,7 @@ li button.item[aria-current=true] .agora{display:inline-flex}
         </span>
       </label>
       <button class="btn" id="ent">Entrar</button>
+      <button class="btn sec" id="entLocal" type="button">Entrar pela localização (Porto)</button>
       <p class="msg" id="erro" role="alert"></p>
       <p class="dica-login">Não tem a senha? Peça ao seu gestor.</p>
     </form>
@@ -1425,6 +1426,38 @@ async function excluir(x) {
   } catch { alert("Não foi possível excluir."); }
 }
 
+// ---------- Entrada sem senha pelo GPS (só no Porto) ----------
+// O tablet manda a posição para a função "entrar-local" do Supabase; se estiver dentro do raio, ela devolve a sessão.
+async function entrarPorLocal() {
+  if (!navigator.geolocation) return "sem-gps";
+  let pos;
+  try {
+    pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }));
+  } catch (e) { return e && e.code === 1 ? "negado" : "sem-sinal"; }
+  try {
+    const r = await fetch(cfg.url.replace(/\/$/, "") + "/functions/v1/entrar-local", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: cfg.chave, Authorization: "Bearer " + cfg.chave },
+      body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude, precisao: pos.coords.accuracy }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) return d.motivo || "erro";
+    const { error } = await sb.auth.setSession({ access_token: d.access_token, refresh_token: d.refresh_token });
+    if (error) return "erro";
+    gravarLS("peat:entrada", String(Date.now()));
+    const res = await iniciarSessao();
+    if (res !== "ok") { await sb.auth.signOut(); return "sem-acesso"; }
+    return "ok";
+  } catch { return "erro"; }
+}
+const MSG_LOCAL = {
+  negado: "Libere a localização do navegador para entrar sem senha no Porto.",
+  "sem-sinal": "Não consegui pegar a localização. Ative o GPS e tente de novo.",
+  "sem-gps": "Este aparelho não tem GPS disponível. Use a senha.",
+  fora: "Você não está no Porto. Digite a senha para entrar.",
+  precisao: "O GPS está pouco preciso. Vá para um local aberto e tente de novo, ou use a senha.",
+};
+
 // ---------- Login só com senha ----------
 // A senha comum e a de ADM são de duas contas internas; a página tenta uma e depois a outra.
 async function entrar(senha) {
@@ -1465,6 +1498,15 @@ $("#f").onsubmit = async e => {
   btn.disabled = false;
 };
 
+$("#entLocal").onclick = async () => {
+  const b = $("#entLocal"), erro = $("#erro");
+  if (b.disabled || !sb) return;
+  b.disabled = true; erro.textContent = "Conferindo a localização…";
+  const r = await entrarPorLocal();
+  erro.textContent = r === "ok" ? "" : (MSG_LOCAL[r] || "Não foi possível entrar pela localização. Use a senha.");
+  b.disabled = false;
+};
+
 $("#sair").onclick = sair;
 addEventListener("hashchange", () => { if (!$("#app").hidden) abrir(location.hash.slice(1), false); });
 setInterval(() => { if (!$("#app").hidden && !adm && Date.now() - entrada() > DIA) sair(); }, 60000);
@@ -1497,6 +1539,13 @@ const comTempo = (p, ms) => {
     }
   } catch {
     msg = "Não foi possível carregar. Confira a internet e tente de novo.";
+  }
+  if (!msg || /expirou/.test(msg)) {
+    // sem sessão (ou sessão vencida): tenta entrar pelo GPS antes de pedir senha
+    $("#erro").textContent = "";
+    const r = await entrarPorLocal();
+    if (r === "ok") return;
+    msg = MSG_LOCAL[r] || msg;
   }
   mostrarLogin();
   $("#erro").textContent = msg;
