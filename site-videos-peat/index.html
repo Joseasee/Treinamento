@@ -1443,7 +1443,7 @@ async function entrarPorLocal() {
     });
     window.__http = r.status;
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ok) { window.__pos.dist = d.distancia; return d.motivo || "erro"; }
+    if (!r.ok || !d.ok) { window.__pos.dist = d.distancia; window.__det = d.detalhe; return d.motivo || "erro"; }
     const { error } = await sb.auth.setSession({ access_token: d.access_token, refresh_token: d.refresh_token });
     if (error) return "erro";
     gravarLS("peat:entrada", String(Date.now()));
@@ -1454,7 +1454,7 @@ async function entrarPorLocal() {
 }
 const msgLocal = r => {
   const base = MSG_LOCAL[r];
-  if (!base) return "Não foi possível entrar pela localização (código: " + r + (window.__http ? ", HTTP " + window.__http : "") + "). Use a senha.";
+  if (!base) return "Não foi possível entrar pela localização (código: " + r + (window.__http ? ", HTTP " + window.__http : "") + (window.__det ? " – " + window.__det : "") + "). Use a senha.";
   const p = window.__pos;
   if (!base || !p || (r !== "fora" && r !== "precisao")) return base;
   return base + " (Posição lida: " + p.lat.toFixed(5) + ", " + p.lng.toFixed(5) + " – precisão " + Math.round(p.prec) + " m" + (p.dist != null ? " – a " + p.dist + " m da área liberada" : "") + ")";
